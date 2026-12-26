@@ -182,7 +182,7 @@ void test_checkpoint_plus_incremental_journal_recovery() {
         f.seekg(24);
         char b = 0;
         f.read(&b, 1);
-        b ^= 0x80;
+        b = static_cast<char>(static_cast<unsigned char>(b) ^ 0x80U);
         f.seekp(24);
         f.write(&b, 1);
     }

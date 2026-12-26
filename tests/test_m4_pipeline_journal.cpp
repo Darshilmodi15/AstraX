@@ -383,7 +383,7 @@ void test_journal_crc_and_crash_recovery() {
         f.seekg(64);
         char b = 0;
         f.read(&b, 1);
-        b ^= 0x01;  // flip 1 bit inside an early record
+        b = static_cast<char>(static_cast<unsigned char>(b) ^ 0x01U);  // flip 1 bit inside an early record
         f.seekp(64);
         f.write(&b, 1);
     }
