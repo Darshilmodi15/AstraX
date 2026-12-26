@@ -8,6 +8,7 @@
 #include <iomanip>
 #include <iostream>
 #include <random>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -227,6 +228,54 @@ void run_open_loop(
               << "  p99=" << e.p99 << "  p99.9=" << e.p999 << "  max=" << e.max_ns << "\n";
 }
 
+// Engine-only profiling loop for Instruments Time Profiler / Linux perf:
+// Pre-loads all commands into memory once, then repeatedly executes rounds on a fresh
+// V2Engine for at least `min_seconds` (default 12s) and reports per-round median ns/cmd.
+void run_profile_v2_loop(double min_seconds, std::size_t cmds_per_round) {
+    const EngineConfig cfg = make_bench_config();
+    const auto cmds = generate_workload(cfg, cmds_per_round, 0x9F0F11E1ULL, 12);
+
+    std::vector<double> round_ns_per_cmd;
+    round_ns_per_cmd.reserve(512);
+    std::uint64_t total_events = 0;
+
+    const auto wall_start = Clock::now();
+    while (true) {
+        auto ec = V2Engine::create(cfg);
+        V2Engine& engine = *ec.engine;
+        NullSink sink;
+
+        const auto r0 = Clock::now();
+        for (const auto& c : cmds) {
+            engine.apply(c, sink);
+        }
+        const auto r1 = Clock::now();
+
+        const double round_ns = static_cast<double>(
+            std::chrono::duration_cast<std::chrono::nanoseconds>(r1 - r0).count());
+        round_ns_per_cmd.push_back(round_ns / static_cast<double>(cmds.size()));
+        total_events += sink.count;
+
+        const double elapsed_s = std::chrono::duration<double>(r1 - wall_start).count();
+        if (elapsed_s >= min_seconds) {
+            break;
+        }
+    }
+
+    const double total_s = std::chrono::duration<double>(Clock::now() - wall_start).count();
+    std::sort(round_ns_per_cmd.begin(), round_ns_per_cmd.end());
+    const double median_ns = round_ns_per_cmd[round_ns_per_cmd.size() / 2U];
+    const double min_ns = round_ns_per_cmd.front();
+    const double max_ns = round_ns_per_cmd.back();
+
+    std::cout << std::fixed << std::setprecision(2)
+              << "V2Engine profile loop: " << round_ns_per_cmd.size() << " rounds x "
+              << cmds_per_round << " cmds in " << total_s << " s"
+              << " | median=" << median_ns << " ns/cmd"
+              << " (min=" << min_ns << ", max=" << max_ns << ")"
+              << " | events=" << total_events << "\n";
+}
+
 // Batched sub-tick latency measurement: times 100-command windows to reduce Apple Silicon's
 // 41.67 ns steady_clock tick quantization down to ~0.42 ns/cmd effective resolution.
 template <class Engine>
@@ -273,7 +322,19 @@ void run_batched_latency(
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view arg(argv[i]);
+        if (arg == "--profile-v2") {
+            double secs = 12.0;
+            if (i + 1 < argc) {
+                secs = std::stod(std::string(argv[++i]));
+            }
+            run_profile_v2_loop(secs, 2000000U);
+            return 0;
+        }
+    }
+
     std::cout << "=== AstraX Comparative Microbenchmark (V1 vs V2StdMap vs V2FlatMap) ===\n"
               << "Note: Local dev comparative measurements only; publish serious latency claims\n"
               << "from controlled bare-metal Linux hardware (Blueprint v2 Review §8).\n\n";
