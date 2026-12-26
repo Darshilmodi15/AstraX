@@ -155,6 +155,9 @@ public:
     [[nodiscard]] SequenceId last_seen_sequence() const noexcept { return last_seen_sequence_; }
     [[nodiscard]] std::uint64_t next_order_id() const noexcept { return next_order_id_; }
     [[nodiscard]] std::size_t live_order_count(InstrumentId inst) const noexcept;
+    [[nodiscard]] ExecutionPriorityStatus classify_order_priority(
+        InstrumentId inst,
+        OrderId order_id) const noexcept;
 
 private:
     struct RestingOrder {

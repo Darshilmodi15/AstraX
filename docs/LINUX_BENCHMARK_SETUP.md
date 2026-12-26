@@ -1,6 +1,6 @@
 # AstraX — Bare-Metal Linux Host Setup & Benchmarking Guide
 
-> **Purpose:** Step-by-step guide to provisioning, tuning, and benchmarking AstraX on controlled bare-metal Linux hardware so published throughput, p99, and p99.9 latency numbers are scientifically repeatable and free of hypervisor/scheduler noise (per [`BLUEPRINT_V2_REVIEW.md`](../BLUEPRINT_V2_REVIEW.md) §8).
+> **Purpose:** Step-by-step guide to provisioning, tuning, and benchmarking AstraX on controlled bare-metal Linux hardware so published throughput, p99, and p99.9 latency numbers are scientifically repeatable and free of hypervisor/scheduler noise.
 
 ---
 

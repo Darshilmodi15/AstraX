@@ -92,6 +92,15 @@ enum class CancelReason : std::uint8_t {
     SelfTradePrevention = 2,
 };
 
+// Classification of a resting order's book position prior to an external execution
+// (used by ITCH replay diagnostics to audit price-time queue priority).
+enum class ExecutionPriorityStatus : std::uint8_t {
+    NotFound = 0,
+    AtBestPriceFifoHead = 1,
+    AtBestPriceBehindHead = 2,
+    WorseThanBestPrice = 3,
+};
+
 [[nodiscard]] constexpr bool is_valid_side(Side s) noexcept {
     return s == Side::Buy || s == Side::Sell;
 }

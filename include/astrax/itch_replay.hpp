@@ -68,11 +68,24 @@ struct ReplayStats {
     std::uint64_t skipped_invalid_lot_qty{0};
     std::uint64_t skipped_untracked_ref{0};
 
-    std::uint64_t noop_replaces_remapped{0};
+    std::uint64_t replace_via_atomic_modify{0};
+    std::uint64_t replace_same_price_decrease_reset{0};
+    std::uint64_t replace_same_price_noop_reset{0};
     std::uint64_t replaced_to_out_of_band_cancels{0};
     std::uint64_t exec_price_fallback_to_order_price{0};
     std::uint64_t unexpected_crosses_on_add{0};
     std::uint64_t unexpected_crosses_on_replace{0};
+
+    // Execution queue-position priority audit (evaluated right before apply_external_execution):
+    std::uint64_t exec_at_best_price_fifo_head{0};
+    std::uint64_t exec_at_best_price_behind_head{0};
+    std::uint64_t exec_worse_than_best_price{0};
+
+    // Observed ITCH feed time bounds (nanoseconds since midnight US Eastern Time):
+    bool has_timestamps{false};
+    std::uint64_t first_timestamp_ns{0};
+    std::uint64_t last_timestamp_ns{0};
+    std::vector<std::pair<char, std::uint64_t>> system_event_log{};
 };
 
 // Independent book-state oracle built strictly from filtered ITCH messages,
@@ -134,21 +147,10 @@ public:
         if (it == b.loc.end()) {
             return;
         }
+        // Per NASDAQ TotalView-ITCH 5.0 spec, 'U' Order Replace ALWAYS loses
+        // time priority and appends the replacement at the back of the FIFO queue,
+        // even when price and/or quantity are unchanged or reduced.
         const Side side = it->second.side;
-        const Price old_price = it->second.price;
-        const Quantity old_open = it->second.iter->open_qty;
-
-        if (new_price == old_price && new_open_qty <= old_open) {
-            // Same-price reduction or no-op keeps FIFO position and updates ref
-            auto list_it = it->second.iter;
-            list_it->order_ref = new_ref;
-            list_it->open_qty = new_open_qty;
-            Loc moved = it->second;
-            b.loc.erase(it);
-            b.loc.emplace(new_ref, moved);
-            return;
-        }
-
         erase_loc(b, it);
         on_add(inst, new_ref, side, new_price, new_open_qty);
     }
@@ -430,12 +432,25 @@ private:
         }
     }
 
-    void handle(const SystemEventMsg&) noexcept { ++stats_.system_events; }
+    void record_timestamp(std::uint64_t ts_ns) noexcept {
+        if (!stats_.has_timestamps) {
+            stats_.has_timestamps = true;
+            stats_.first_timestamp_ns = ts_ns;
+        }
+        stats_.last_timestamp_ns = ts_ns;
+    }
+
+    void handle(const SystemEventMsg& msg) {
+        ++stats_.system_events;
+        record_timestamp(msg.timestamp_ns);
+        stats_.system_event_log.emplace_back(msg.event_code, msg.timestamp_ns);
+    }
 
     void handle(const OtherMsg&) noexcept { ++stats_.other_msgs; }
 
     void handle(const StockDirectoryMsg& msg) {
         ++stats_.stock_directories;
+        record_timestamp(msg.timestamp_ns);
         const std::string sym = trim_stock_symbol(msg.stock);
         const auto it = symbol_to_config_.find(sym);
         if (it != symbol_to_config_.end()) {
@@ -444,6 +459,7 @@ private:
     }
 
     void handle(const AddOrderMsg& msg) {
+        record_timestamp(msg.timestamp_ns);
         if (msg.has_mpid) {
             ++stats_.add_mpid_msgs;
         } else {
@@ -516,6 +532,7 @@ private:
     }
 
     void handle(const OrderExecutedMsg& msg) {
+        record_timestamp(msg.timestamp_ns);
         if (msg.has_explicit_price) {
             ++stats_.exec_price_msgs;
         } else {
@@ -558,6 +575,17 @@ private:
             }
         }
 
+        // Audit whether the executed resting order was strictly first in price-time priority.
+        const ExecutionPriorityStatus prio =
+            engine_.classify_order_priority(tracked.instrument, tracked.order_id);
+        if (prio == ExecutionPriorityStatus::AtBestPriceFifoHead) {
+            ++stats_.exec_at_best_price_fifo_head;
+        } else if (prio == ExecutionPriorityStatus::AtBestPriceBehindHead) {
+            ++stats_.exec_at_best_price_behind_head;
+        } else if (prio == ExecutionPriorityStatus::WorseThanBestPrice) {
+            ++stats_.exec_worse_than_best_price;
+        }
+
         const ExternalExecutionCommand exec_cmd{
             SequenceId{next_sequence_++},
             tracked.instrument,
@@ -589,6 +617,7 @@ private:
     }
 
     void handle(const OrderCancelMsg& msg) {
+        record_timestamp(msg.timestamp_ns);
         ++stats_.partial_cancel_msgs;
         const auto it = by_ref_.find(msg.order_ref);
         if (it == by_ref_.end()) {
@@ -643,6 +672,7 @@ private:
     }
 
     void handle(const OrderDeleteMsg& msg) {
+        record_timestamp(msg.timestamp_ns);
         ++stats_.delete_msgs;
         const auto it = by_ref_.find(msg.order_ref);
         if (it == by_ref_.end()) {
@@ -670,6 +700,7 @@ private:
     }
 
     void handle(const OrderReplaceMsg& msg) {
+        record_timestamp(msg.timestamp_ns);
         ++stats_.replace_msgs;
         const auto it = by_ref_.find(msg.original_order_ref);
         if (it == by_ref_.end()) {
@@ -699,7 +730,79 @@ private:
             return;
         }
 
-        // Single atomic ModifyCommand (1 AstraX sequence, preserving owner — Blueprint v2 §4.1).
+        // NASDAQ ITCH 'U' ALWAYS loses FIFO queue priority and assigns a new order ref.
+        // AstraX's ModifyCommand preserves priority on same-price reductions and rejects
+        // same-price no-ops (ModifyNoChange). Therefore:
+        //   - Price change OR qty increase -> single atomic ModifyCommand (loses priority).
+        //   - Same price AND new_qty <= old_open_qty -> Cancel + NewOrder to faithfully
+        //     move the order to the back of the FIFO queue with a fresh OrderId.
+        if (new_price == old_tracked.price && new_qty <= old_tracked.open_qty) {
+            if (new_qty == old_tracked.open_qty) {
+                ++stats_.replace_same_price_noop_reset;
+            } else {
+                ++stats_.replace_same_price_decrease_reset;
+            }
+
+            const Command cancel_cmd = CancelCommand{
+                SequenceId{next_sequence_++},
+                old_tracked.instrument,
+                old_tracked.owner,
+                old_tracked.order_id,
+            };
+            observer_.reset();
+            engine_.apply(cancel_cmd, observer_);
+            ++stats_.engine_commands_applied;
+            if (observer_.rejected) {
+                ++stats_.engine_rejects;
+                return;
+            }
+            engine_id_to_ref_.erase(old_tracked.order_id.value);
+            by_ref_.erase(it);
+
+            const Command add_cmd = NewOrderCommand{
+                SequenceId{next_sequence_++},
+                old_tracked.instrument,
+                old_tracked.owner,
+                ClientOrderId{msg.new_order_ref},
+                old_tracked.side,
+                OrderType::Limit,
+                TimeInForce::GTC,
+                new_price,
+                new_qty,
+            };
+            observer_.reset();
+            engine_.apply(add_cmd, observer_);
+            ++stats_.engine_commands_applied;
+            if (observer_.rejected) {
+                ++stats_.engine_rejects;
+                return;
+            }
+            if (observer_.trade_count > 0) {
+                stats_.unexpected_crosses_on_replace += observer_.trade_count;
+                apply_maker_fills_from_cross(observer_);
+            }
+            if (observer_.rested) {
+                by_ref_[msg.new_order_ref] = TrackedOrder{
+                    old_tracked.instrument,
+                    observer_.rested_oid,
+                    old_tracked.owner,
+                    old_tracked.side,
+                    new_price,
+                    observer_.rested_qty,
+                };
+                engine_id_to_ref_[observer_.rested_oid.value] = msg.new_order_ref;
+            }
+            if (reference_book_ != nullptr) {
+                reference_book_->on_replace(
+                    old_tracked.instrument, msg.original_order_ref, msg.new_order_ref,
+                    new_price, new_qty);
+            }
+            return;
+        }
+
+        // Price change or quantity increase -> single atomic ModifyCommand (1 sequence,
+        // loses FIFO priority, fresh OrderId, preserved owner).
+        ++stats_.replace_via_atomic_modify;
         const Command cmd = ModifyCommand{
             SequenceId{next_sequence_++},
             old_tracked.instrument,
@@ -714,40 +817,10 @@ private:
         ++stats_.engine_commands_applied;
 
         if (observer_.rejected) {
-            if (observer_.reject_reason == RejectReason::ModifyNoChange) {
-                // Identical price and open_qty: remap ITCH order_ref to existing live OrderId.
-                ++stats_.noop_replaces_remapped;
-                TrackedOrder preserved = old_tracked;
-                by_ref_.erase(it);
-                by_ref_[msg.new_order_ref] = preserved;
-                engine_id_to_ref_[preserved.order_id.value] = msg.new_order_ref;
-                if (reference_book_ != nullptr) {
-                    reference_book_->on_replace(
-                        old_tracked.instrument, msg.original_order_ref, msg.new_order_ref,
-                        new_price, new_qty);
-                }
-            } else {
-                ++stats_.engine_rejects;
-            }
+            ++stats_.engine_rejects;
             return;
         }
 
-        if (observer_.reduced) {
-            // Same-price strict quantity decrease: OrderId & priority preserved, remap ref.
-            TrackedOrder updated = old_tracked;
-            updated.open_qty = observer_.reduced_new_qty;
-            by_ref_.erase(it);
-            by_ref_[msg.new_order_ref] = updated;
-            engine_id_to_ref_[updated.order_id.value] = msg.new_order_ref;
-            if (reference_book_ != nullptr) {
-                reference_book_->on_replace(
-                    old_tracked.instrument, msg.original_order_ref, msg.new_order_ref,
-                    new_price, new_qty);
-            }
-            return;
-        }
-
-        // Priority-losing replacement (new OrderId).
         engine_id_to_ref_.erase(old_tracked.order_id.value);
         by_ref_.erase(it);
 

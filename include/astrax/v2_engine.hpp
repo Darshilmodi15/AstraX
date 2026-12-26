@@ -382,6 +382,36 @@ public:
         return (book == nullptr) ? 0U : book->pool.live_count();
     }
 
+    [[nodiscard]] ExecutionPriorityStatus classify_order_priority(
+        InstrumentId inst,
+        OrderId order_id) const noexcept {
+        const InstrumentBook* book = find_book(inst);
+        if (book == nullptr || !is_valid_id(order_id)) {
+            return ExecutionPriorityStatus::NotFound;
+        }
+        const std::uint32_t node_idx = book->live_orders.find(order_id.value);
+        if (node_idx == OrderMapPolicy::kNotFound) {
+            return ExecutionPriorityStatus::NotFound;
+        }
+        const OrderNode& node = book->pool[node_idx];
+        if (node.side == Side::Buy) {
+            const std::uint32_t best_idx = book->bid_bitmap.find_max();
+            if (best_idx == OccupancyBitmap::kInvalidIndex || node.price_index != best_idx) {
+                return ExecutionPriorityStatus::WorseThanBestPrice;
+            }
+            return (book->bid_levels[best_idx].head == node_idx)
+                       ? ExecutionPriorityStatus::AtBestPriceFifoHead
+                       : ExecutionPriorityStatus::AtBestPriceBehindHead;
+        }
+        const std::uint32_t best_idx = book->ask_bitmap.find_min();
+        if (best_idx == OccupancyBitmap::kInvalidIndex || node.price_index != best_idx) {
+            return ExecutionPriorityStatus::WorseThanBestPrice;
+        }
+        return (book->ask_levels[best_idx].head == node_idx)
+                   ? ExecutionPriorityStatus::AtBestPriceFifoHead
+                   : ExecutionPriorityStatus::AtBestPriceBehindHead;
+    }
+
 private:
     struct InstrumentBook {
         InstrumentConfig config{};

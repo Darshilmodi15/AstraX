@@ -1,6 +1,6 @@
 # AstraX Design Decision Log
 
-> Records key architectural decisions made during Milestone 0 and beyond, their rationale, trade-offs, and cross-references to [`BLUEPRINT_V2_REVIEW.md`](../BLUEPRINT_V2_REVIEW.md) and [`MATCHING_RULES.md`](../MATCHING_RULES.md).
+> Records key architectural decisions made during Milestone 0 and beyond, their rationale, trade-offs, and cross-references to [`MATCHING_RULES.md`](../MATCHING_RULES.md).
 
 ---
 
@@ -69,8 +69,8 @@
 
 ## ADR-012: NASDAQ TotalView-ITCH 5.0 Book-State Replay Adapter & Boundary Filtering
 - **Status:** Accepted (M3)
-- **Decision:** Keep all ITCH 5.0 wire parsing, Price(4) → integer tick scaling (`price_divisor`, default `100` = `$0.01` ticks covering `$0.01`–`$2,621.44` in `262,144` levels), `lot_size` conversion, stub-quote filtering, Stock Directory `'R'` locate binding, and `order_ref -> OrderId` tracking strictly in the replay adapter (`itch50.hpp`, `itch_replay.hpp`, `itch_replay_cli.cpp`). Map `'U'` Replace to a single atomic `ModifyCommand` (1 sequence, handling replaced/reduced/no-op remapping) and `'E'`/`'C'` Executions to replay-only `apply_external_execution` targeting the exact `OrderId`. Support both `UniquePerOrder` (book-state reconstruction default, documented STP limitation) and `PreserveMpidWhenPresent` (`'F'` attribution).
-- **Rationale:** Preserves clean separation between book-state replay and matching-policy verification (Blueprint v2 Review §4), handles real NASDAQ quirks (stub quotes, sub-penny prices, `'C'` explicit execution prices, no-op replaces) without leaking exchange-feed complexity into the deterministic core, and streams directly from `.gz` feeds via `zlib` without decompressing to disk.
+- **Decision:** Keep all ITCH 5.0 wire parsing, Price(4) → integer tick scaling (`price_divisor`, default `100` = `$0.01` ticks covering `$0.01`–`$2,621.44` in `262,144` levels), `lot_size` conversion, stub-quote filtering, Stock Directory `'R'` locate binding, and `order_ref -> OrderId` tracking strictly in the replay adapter (`itch50.hpp`, `itch_replay.hpp`, `itch_replay_cli.cpp`). Map price-changing or quantity-increasing `'U'` Replaces to a single atomic `ModifyCommand` (1 sequence, fresh `OrderId`, back of FIFO queue); map rare same-price `new_qty <= old_open_qty` `'U'` Replaces to `Cancel` + `NewOrder` so NASDAQ ITCH `'U'` unconditionally loses time priority (even on unchanged price/size). Route `'E'`/`'C'` Executions to replay-only `apply_external_execution` targeting the exact `OrderId`, auditing pre-execution queue priority (`AtBestPriceFifoHead` vs `AtBestPriceBehindHead` vs `WorseThanBestPrice`). Support both `UniquePerOrder` (book-state reconstruction default, documented STP limitation) and `PreserveMpidWhenPresent` (`'F'` attribution).
+- **Rationale:** Preserves clean separation between book-state replay and matching-policy verification, honors NASDAQ ITCH 5.0's unconditional priority loss on `'U'` replaces without weakening AstraX's client `ModifyCommand` priority-preserving reduction semantics, exposes real-feed execution priority exceptions transparently, and streams directly from `.gz` feeds via `zlib`.
 
 ## ADR-013: Lock-Free SPSC Concurrency Pipeline, Ring-Full & Publication Semantics
 - **Status:** Accepted (M4)

@@ -83,6 +83,34 @@ std::size_t V1Engine::live_order_count(InstrumentId inst) const noexcept {
     return (book == nullptr) ? 0U : book->live_orders.size();
 }
 
+ExecutionPriorityStatus V1Engine::classify_order_priority(
+    InstrumentId inst,
+    OrderId order_id) const noexcept {
+    const InstrumentBook* book = find_book(inst);
+    if (book == nullptr || !is_valid_id(order_id)) {
+        return ExecutionPriorityStatus::NotFound;
+    }
+    const auto it = book->live_orders.find(order_id);
+    if (it == book->live_orders.end()) {
+        return ExecutionPriorityStatus::NotFound;
+    }
+    const OrderLocator& loc = it->second;
+    if (loc.side == Side::Buy) {
+        if (book->bids.empty() || loc.price != book->bids.begin()->first) {
+            return ExecutionPriorityStatus::WorseThanBestPrice;
+        }
+        return (book->bids.begin()->second.orders.front().order_id == order_id)
+                   ? ExecutionPriorityStatus::AtBestPriceFifoHead
+                   : ExecutionPriorityStatus::AtBestPriceBehindHead;
+    }
+    if (book->asks.empty() || loc.price != book->asks.begin()->first) {
+        return ExecutionPriorityStatus::WorseThanBestPrice;
+    }
+    return (book->asks.begin()->second.orders.front().order_id == order_id)
+               ? ExecutionPriorityStatus::AtBestPriceFifoHead
+               : ExecutionPriorityStatus::AtBestPriceBehindHead;
+}
+
 EngineSnapshot V1Engine::snapshot() const {
     EngineSnapshot snap;
     snap.instruments.reserve(books_.size());

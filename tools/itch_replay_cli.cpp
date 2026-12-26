@@ -70,6 +70,11 @@ public:
     [[nodiscard]] bool check_invariants() const noexcept {
         return v1_.check_invariants() && v2_.check_invariants();
     }
+    [[nodiscard]] ExecutionPriorityStatus classify_order_priority(
+        InstrumentId inst,
+        OrderId oid) const noexcept {
+        return v2_.classify_order_priority(inst, oid);
+    }
     [[nodiscard]] std::uint64_t divergence_count() const noexcept { return divergences_; }
 
 private:
@@ -184,6 +189,31 @@ bool ends_with(std::string_view s, std::string_view suffix) {
     return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;
 }
 
+std::string format_et_timestamp(std::uint64_t ns_since_midnight) {
+    const std::uint64_t total_sec = ns_since_midnight / 1000000000ULL;
+    const std::uint64_t ns_rem = ns_since_midnight % 1000000000ULL;
+    const std::uint64_t hh = total_sec / 3600ULL;
+    const std::uint64_t mm = (total_sec % 3600ULL) / 60ULL;
+    const std::uint64_t ss = total_sec % 60ULL;
+    std::ostringstream oss;
+    oss << std::setfill('0') << std::setw(2) << hh << ":"
+        << std::setw(2) << mm << ":" << std::setw(2) << ss << "."
+        << std::setw(9) << ns_rem << " ET";
+    return oss.str();
+}
+
+std::string_view system_event_name(char code) noexcept {
+    switch (code) {
+        case 'O': return "StartOfMessages";
+        case 'S': return "StartOfSystemHours(04:00)";
+        case 'Q': return "StartOfMarketHours(09:30)";
+        case 'M': return "EndOfMarketHours(16:00)";
+        case 'E': return "EndOfSystemHours(20:00)";
+        case 'C': return "EndOfMessages";
+        default: return "Unknown";
+    }
+}
+
 void print_usage(std::ostream& out) {
     out << "Usage: astrax_itch_replay --input <file.NASDAQ_ITCH50[.gz] | -> [options]\n"
         << "Options:\n"
@@ -292,13 +322,46 @@ int run_replay_stream(
 
     const auto total_engine_ops =
         out_stats.engine_commands_applied + out_stats.engine_external_execs_applied;
+    const double feed_mops =
+        (elapsed_s > 0.0) ? (static_cast<double>(out_stats.total_itch_messages) / elapsed_s / 1e6) : 0.0;
+    const double engine_mops =
+        (elapsed_s > 0.0) ? (static_cast<double>(total_engine_ops) / elapsed_s / 1e6) : 0.0;
 
     std::cout << "=== AstraX ITCH 5.0 Replay Summary ===\n"
-              << "Elapsed wall time          : " << std::fixed << std::setprecision(3) << elapsed_s << " s\n"
-              << "Total ITCH messages        : " << out_stats.total_itch_messages
-              << " (" << std::setprecision(2)
-              << (elapsed_s > 0.0 ? (static_cast<double>(out_stats.total_itch_messages) / elapsed_s / 1e6) : 0.0)
-              << " M msgs/s)\n"
+              << "Elapsed wall time          : " << std::fixed << std::setprecision(3) << elapsed_s << " s\n";
+    if (out_stats.has_timestamps) {
+        std::cout << "ITCH time range (ET)       : " << format_et_timestamp(out_stats.first_timestamp_ns)
+                  << " -> " << format_et_timestamp(out_stats.last_timestamp_ns) << "\n";
+    }
+    if (!out_stats.system_event_log.empty()) {
+        std::cout << "System events observed     : ";
+        for (std::size_t i = 0; i < out_stats.system_event_log.size(); ++i) {
+            if (i > 0) std::cout << ", ";
+            const auto [code, ts] = out_stats.system_event_log[i];
+            std::cout << "'" << code << "'=" << system_event_name(code)
+                      << "@" << format_et_timestamp(ts);
+        }
+        std::cout << "\n";
+    }
+
+    const std::uint64_t exec_total = out_stats.exec_at_best_price_fifo_head +
+                                     out_stats.exec_at_best_price_behind_head +
+                                     out_stats.exec_worse_than_best_price;
+    const std::uint64_t exec_non_head =
+        out_stats.exec_at_best_price_behind_head + out_stats.exec_worse_than_best_price;
+    const double head_pct =
+        (exec_total > 0U)
+            ? (100.0 * static_cast<double>(out_stats.exec_at_best_price_fifo_head) /
+               static_cast<double>(exec_total))
+            : 0.0;
+
+    std::cout << "Total ITCH messages        : " << out_stats.total_itch_messages
+              << " (feed scan/decode incl. gzip: " << std::setprecision(2) << feed_mops << " M msgs/s)\n"
+              << "Engine ops applied         : " << total_engine_ops
+              << " (end-to-end applied rate incl. gzip/filter: " << engine_mops << " M ops/s)\n"
+              << "  Breakdown                : client=" << out_stats.engine_commands_applied
+              << ", external_exec=" << out_stats.engine_external_execs_applied
+              << ", rejects=" << out_stats.engine_rejects << "\n"
               << "  Directory (R) / Sys (S)  : " << out_stats.stock_directories
               << " / " << out_stats.system_events << "\n"
               << "  Add (A) / Add+MPID (F)   : " << out_stats.add_msgs
@@ -309,18 +372,21 @@ int run_replay_stream(
               << " / " << out_stats.delete_msgs << "\n"
               << "  Replace (U) / Other      : " << out_stats.replace_msgs
               << " / " << out_stats.other_msgs << "\n"
-              << "Engine ops applied         : " << total_engine_ops
-              << " (client=" << out_stats.engine_commands_applied
-              << ", external_exec=" << out_stats.engine_external_execs_applied
-              << ", rejects=" << out_stats.engine_rejects << ")\n"
               << "Adapter skips              : unconfigured_sym=" << out_stats.skipped_unconfigured_symbol
               << ", subtick=" << out_stats.skipped_subtick_price
               << ", out_of_band=" << out_stats.skipped_out_of_band_price
               << ", invalid_qty=" << out_stats.skipped_invalid_lot_qty
               << ", untracked_ref=" << out_stats.skipped_untracked_ref << "\n"
-              << "Edge handling              : noop_replace_remapped=" << out_stats.noop_replaces_remapped
-              << ", oob_replace_cancels=" << out_stats.replaced_to_out_of_band_cancels
-              << ", exec_px_fallback=" << out_stats.exec_price_fallback_to_order_price
+              << "Replace ('U') handling     : atomic_modify=" << out_stats.replace_via_atomic_modify
+              << ", same_px_decrease_reset(cancel+new)=" << out_stats.replace_same_price_decrease_reset
+              << ", same_px_noop_reset(cancel+new)=" << out_stats.replace_same_price_noop_reset
+              << ", oob_cancels=" << out_stats.replaced_to_out_of_band_cancels << "\n"
+              << "Execution priority audit   : best_px_fifo_head=" << out_stats.exec_at_best_price_fifo_head
+              << " (" << std::setprecision(2) << head_pct << "%), "
+              << "best_px_behind_head=" << out_stats.exec_at_best_price_behind_head
+              << ", worse_than_best_px=" << out_stats.exec_worse_than_best_price
+              << " (non-head total=" << exec_non_head << ")\n"
+              << "Other edge counts          : exec_px_fallback=" << out_stats.exec_price_fallback_to_order_price
               << ", cross_on_add=" << out_stats.unexpected_crosses_on_add
               << ", cross_on_replace=" << out_stats.unexpected_crosses_on_replace << "\n";
 

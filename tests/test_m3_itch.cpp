@@ -147,23 +147,52 @@ void test_adversarial_itch_replay_edge_cases() {
     send(AddOrderMsg{14, 3, 3000ULL, 102ULL, Side::Sell, 50, pad_stock_symbol("AAPL"), 1000000U, {}, false});
 
     // 2. Execute FIFO #2 (ref 102) directly via 'E' — MUST NOT touch FIFO #1 (ref 101)!
+    //    Also verify execution priority audit detects it was behind FIFO head.
     send(OrderExecutedMsg{14, 4, 4000ULL, 102ULL, 20, 5001ULL, false, 'Y', 0});
+    CHECK(ad2.stats().exec_at_best_price_behind_head == 1U);
+    CHECK(ad2.stats().exec_at_best_price_fifo_head == 0U);
 
     // 3. Execute FIFO #2 with explicit price improvement 'C' at $99.99 (999,900 Price(4))
     send(OrderExecutedMsg{14, 5, 5000ULL, 102ULL, 10, 5002ULL, true, 'Y', 999900U});
+    CHECK(ad2.stats().exec_at_best_price_behind_head == 2U);
 
     // 4. Partial cancel 'X' on FIFO #1 (ref 101): cancel 15 shares -> 35 remaining, keeps FIFO #1
     send(OrderCancelMsg{14, 6, 6000ULL, 101ULL, 15});
 
-    // 5. No-op Replace 'U' on ref 102 -> ref 202 (same price 100.00, same open qty 20)
-    send(OrderReplaceMsg{14, 7, 7000ULL, 102ULL, 202ULL, 20, 1000000U});
-    CHECK(ad2.stats().noop_replaces_remapped == 1U);
+    // 5. Same-price identical-qty Replace 'U' on FIFO #1 (ref 101 -> ref 201, qty 35 @ $100.00):
+    //    Per NASDAQ ITCH 5.0 spec, 'U' MUST lose priority and move behind ref 102!
+    send(OrderReplaceMsg{14, 7, 7000ULL, 101ULL, 201ULL, 35, 1000000U});
+    CHECK(ad2.stats().replace_same_price_noop_reset == 1U);
+    {
+        const auto mid_snap = v2c.engine->snapshot();
+        CHECK(mid_snap.instruments[0].asks.size() == 2U);
+        // ref 102 (qty 20) is now FIFO #1; ref 201 (qty 35) moved to back of queue (FIFO #2)!
+        CHECK(mid_snap.instruments[0].asks[0].client_id == ClientOrderId{102ULL});
+        CHECK(mid_snap.instruments[0].asks[0].open_qty == Quantity{20});
+        CHECK(mid_snap.instruments[0].asks[1].client_id == ClientOrderId{201ULL});
+        CHECK(mid_snap.instruments[0].asks[1].open_qty == Quantity{35});
+    }
 
-    // 6. Same-price smaller-qty Replace 'U' on ref 202 -> ref 203 (qty 20 -> 12)
-    send(OrderReplaceMsg{14, 8, 8000ULL, 202ULL, 203ULL, 12, 1000000U});
+    // 6. Same-price smaller-qty Replace 'U' on current FIFO #1 (ref 102 -> ref 202, qty 20 -> 12):
+    //    Per NASDAQ ITCH 5.0 spec, 'U' MUST lose priority and move behind ref 201!
+    send(OrderReplaceMsg{14, 8, 8000ULL, 102ULL, 202ULL, 12, 1000000U});
+    CHECK(ad2.stats().replace_same_price_decrease_reset == 1U);
+    {
+        const auto mid_snap = v2c.engine->snapshot();
+        CHECK(mid_snap.instruments[0].asks.size() == 2U);
+        // ref 201 (qty 35) is now FIFO #1; ref 202 (qty 12) moved to back of queue (FIFO #2)!
+        CHECK(mid_snap.instruments[0].asks[0].client_id == ClientOrderId{201ULL});
+        CHECK(mid_snap.instruments[0].asks[1].client_id == ClientOrderId{202ULL});
+        CHECK(mid_snap.instruments[0].asks[1].open_qty == Quantity{12});
+    }
 
-    // 7. Price-changing Replace 'U' on ref 101 -> ref 301 ($100.00 -> $100.05, qty 60) -> single Modify!
-    send(OrderReplaceMsg{14, 9, 9000ULL, 101ULL, 301ULL, 60, 1000500U});
+    // Execute current FIFO #1 (ref 201) -> priority audit MUST record AtBestPriceFifoHead!
+    send(OrderExecutedMsg{14, 8, 8500ULL, 201ULL, 5, 5003ULL, false, 'Y', 0});
+    CHECK(ad2.stats().exec_at_best_price_fifo_head == 1U);
+
+    // 7. Price-changing Replace 'U' on ref 201 -> ref 301 ($100.00 -> $100.05, qty 60) -> single atomic Modify!
+    send(OrderReplaceMsg{14, 9, 9000ULL, 201ULL, 301ULL, 60, 1000500U});
+    CHECK(ad2.stats().replace_via_atomic_modify == 1U);
 
     // 8. Stub quote ($199,999.99 -> out of band) and sub-penny quote ($100.0050) cleanly filtered
     send(AddOrderMsg{14, 10, 10000ULL, 901ULL, Side::Sell, 100, pad_stock_symbol("AAPL"), 1999999900U, {}, false});
