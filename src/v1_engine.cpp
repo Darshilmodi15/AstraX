@@ -1,5 +1,6 @@
 #include "astrax/v1_engine.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace astrax {

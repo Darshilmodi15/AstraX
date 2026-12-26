@@ -1,7 +1,12 @@
 #include "astrax/itch50.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace astrax::itch {
 

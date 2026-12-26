@@ -3,12 +3,15 @@
 #include "astrax/v1_engine.hpp"
 #include "astrax/v2_engine.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <random>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace {

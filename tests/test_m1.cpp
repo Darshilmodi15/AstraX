@@ -1,6 +1,7 @@
 #include "astrax/v1_engine.hpp"
 #include "golden/golden_harness.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -9,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 namespace {

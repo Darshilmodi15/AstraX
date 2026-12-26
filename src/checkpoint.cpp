@@ -5,9 +5,12 @@
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#include <span>
+#include <string>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace astrax {

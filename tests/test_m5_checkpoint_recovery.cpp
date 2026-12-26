@@ -3,6 +3,7 @@
 #include "astrax/v1_engine.hpp"
 #include "astrax/v2_engine.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>

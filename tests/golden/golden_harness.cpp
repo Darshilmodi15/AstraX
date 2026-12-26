@@ -2,7 +2,10 @@
 #include "golden/golden_parser.hpp"
 
 #include <algorithm>
+#include <string>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace astrax::golden {
 

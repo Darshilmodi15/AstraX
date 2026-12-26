@@ -5,18 +5,21 @@
 #include "astrax/v2_engine.hpp"
 #include "golden/golden_harness.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <iterator>
 #include <new>
 #include <random>
 #include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 // Zero-allocation verification hook (disabled under ASan, which owns operator new).

@@ -4,9 +4,13 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <span>
+#include <string>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace astrax {
 

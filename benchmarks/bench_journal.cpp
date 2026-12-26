@@ -1,6 +1,7 @@
 #include "astrax/journal.hpp"
 #include "astrax/v2_engine.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>

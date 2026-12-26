@@ -1,6 +1,7 @@
 #include "astrax/config.hpp"
 
 #include <limits>
+#include <string_view>
 #include <unordered_set>
 
 namespace astrax {
