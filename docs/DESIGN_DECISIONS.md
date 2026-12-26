@@ -94,3 +94,19 @@
 - **Status:** Accepted (M5)
 - **Decision:** Serialize deterministic engine state (`last_seen_sequence`, `next_order_id`, and exact `EngineSnapshot` preserving FIFO order, `orig_qty`, and `open_qty`) to little-endian binary checkpoint files (`ASTXCHK1`, v1) protected by full-file IEEE 802.3 CRC-32. Write atomically via `<path>.tmp` + `fsync()` + `rename()` so a crash mid-checkpoint never corrupts the previous checkpoint. Support `from_checkpoint()` on both `V1Engine` and `V2Engine` and incremental recovery (`recover_engine_from_checkpoint_and_journal`) that skips journal entries `<= checkpoint.last_seen_sequence` and replays only the delta.
 - **Rationale:** Keeps restart time bounded in long-running sessions (millions of commands) while preserving 100% bit-for-bit deterministic replay parity and tamper detection.
+
+---
+
+## Performance Experiments (V2Engine bitmap+flatmap)
+
+- **Command:** `./build-release/astrax_bench_v1_vs_v2` (Release build, local macOS dev machine, 3-run medians)
+- **Workloads:**
+  - Closed-Loop 1: Tight Top-of-Book (500k cmds, 4 instruments, +/-12 ticks)
+  - Closed-Loop 2: Deep Book (500k cmds, 4 instruments, +/-2500 ticks)
+  - Batched Sub-Tick Service Time (500k cmds, 100-cmd windows)
+
+| Experiment | Tight Top-of-Book | Deep Book | Batched p50 | Decision | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Baseline** | 21.6 ns/cmd | 22.7 ns/cmd | 20.0 ns | Reference | `FlatUint64Map` for `instrument_index_` and `live_orders` |
+| **Exp 1:** Linear scan `find_book` | 24.0 ns/cmd (+11%) | 26.0 ns/cmd (+14.5%) | 23.8 ns (+19%) | **Reverted** | Clear loss; suspected cause: branch mispredictions on random instrument IDs |
+| **Exp 2:** Single-probe `erase_at` on cancel | 21.6 ns/cmd (0%) | 23.1 ns/cmd (+1.7%) | 20.8 ns (+4%) | **Reverted** | No gain; second lookup likely hits L1-cached slot, so it was nearly free |
