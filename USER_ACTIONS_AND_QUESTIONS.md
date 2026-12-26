@@ -6,9 +6,9 @@
 
 ## 1. Actions Needed On Your Side
 
-1. <span style="color: red;">**[GIT COMMIT & PUSH — TO TRIGGER GITHUB CI] Commit and push `main` to `origin` (`https://github.com/Darshilmodi15/AstarX.git`):** Git is now initialized on `main` with `origin` connected. Run `git add . && git commit -m "Milestone 0 & 1: contract, golden suite, and V1 reference engine" && git push -u origin main` (or ask me to commit & push) to trigger Linux (GCC/Clang) and macOS (AppleClang) CI on GitHub.</span>
+1. <span style="color: red;">**[ITCH 5.0 REAL-DATA REPLAY — ONCE `01302020.NASDAQ_ITCH50.gz` FINISHES DOWNLOADING] Run `astrax_itch_replay` directly on the `.gz` file (no need to decompress 13 GB to disk):** `./build/dev-release/astrax_itch_replay --input /path/to/01302020.NASDAQ_ITCH50.gz --symbols AAPL,MSFT,NVDA,TSLA,SPY --verify-book --diff-v1` (add `--max-messages 10000000` for a quick 10M-message smoke test first), and share the output or path if you'd like me to inspect/tune against it.</span>
 
-2. <span style="color: red;">**[FUTURE MILESTONES — NOT BLOCKING M1/M2 CORE] Prepare ITCH 5.0 sample feed & controlled Linux host:** Needed when we begin real-data book-state replay (ITCH adapter) and publication benchmarking.</span>
+2. <span style="color: red;">**[BENCHMARKING — ZERO-COST OPTIONS] No paid bare-metal server needed:** Use your MacBook Air (bare-metal Apple Silicon + `xcrun xctrace` + honest hardware disclosure), free GitHub Actions Linux CI (GCC/Clang/ASan/UBSan), optional local Linux `valgrind --tool=cachegrind`, or a free university Linux PC / academic CloudLab node if you ever want x86_64 `perf stat` + `isolcpus`. See [`docs/LINUX_BENCHMARK_SETUP.md`](docs/LINUX_BENCHMARK_SETUP.md) §6.</span>
 
 ---
 
@@ -29,3 +29,4 @@
 | 2026-12-26 | Q3 — Price protection band | Keep static `[min_price, max_price]` band for V1; no dynamic collar command. |
 | 2026-12-26 | Q4 — `OrderId` scope | Keep engine-wide monotonic `OrderId` for single-threaded core; multi-thread deterministic replay caveat recorded in `docs/DESIGN_DECISIONS.md` (ADR-010). |
 | 2026-12-26 | Q5 — `ClientOrderId` in core | Core only echoes `client_id`; dropped `client_id != 0` / `InvalidClientOrderId` check from core (gateway owns non-zero & uniqueness rules). |
+| 2026-12-26 | Initial Git Commit & Push | Committed M0–M5 to `main` and pushed to `https://github.com/Darshilmodi15/AstarX.git` to trigger Linux/macOS CI. |

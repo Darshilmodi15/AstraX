@@ -14,6 +14,41 @@ V1EngineCreateResult V1Engine::create(EngineConfig config) {
     return result;
 }
 
+V1EngineCreateResult V1Engine::from_checkpoint(
+    EngineConfig config,
+    const EngineCheckpoint& checkpoint) {
+    V1EngineCreateResult result;
+    result.validation = validate_engine_config(config);
+    if (!result.validation.ok()) {
+        return result;
+    }
+    if (!validate_checkpoint_for_config(config, checkpoint)) {
+        return result;
+    }
+
+    V1Engine eng(std::move(config));
+    eng.last_seen_sequence_ = checkpoint.last_seen_sequence;
+    eng.next_order_id_ = checkpoint.next_order_id;
+
+    for (std::size_t i = 0; i < checkpoint.snapshot.instruments.size(); ++i) {
+        InstrumentBook& book = eng.books_[i];
+        const InstrumentSnapshot& is = checkpoint.snapshot.instruments[i];
+        for (const auto& o : is.bids) {
+            rest_order(book, RestingOrder{
+                                 o.order_id, o.client_id, o.owner, Side::Buy,
+                                 o.price, o.orig_qty, o.open_qty});
+        }
+        for (const auto& o : is.asks) {
+            rest_order(book, RestingOrder{
+                                 o.order_id, o.client_id, o.owner, Side::Sell,
+                                 o.price, o.orig_qty, o.open_qty});
+        }
+    }
+
+    result.engine.emplace(std::move(eng));
+    return result;
+}
+
 V1Engine::V1Engine(EngineConfig validated_config) {
     books_.reserve(validated_config.instruments.size());
     instrument_index_.reserve(validated_config.instruments.size());
@@ -80,6 +115,10 @@ EngineSnapshot V1Engine::snapshot() const {
         snap.instruments.push_back(std::move(is));
     }
     return snap;
+}
+
+EngineCheckpoint V1Engine::export_checkpoint() const {
+    return EngineCheckpoint{last_seen_sequence_, next_order_id_, snapshot()};
 }
 
 bool V1Engine::check_invariants() const noexcept {

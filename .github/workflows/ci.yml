@@ -43,9 +43,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Ninja (Linux)
+      - name: Install Ninja and zlib (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: sudo apt-get update && sudo apt-get install -y ninja-build zlib1g-dev
 
       - name: Install Ninja (macOS)
         if: runner.os == 'macOS'

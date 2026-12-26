@@ -1,5 +1,6 @@
 #pragma once
 
+#include "astrax/checkpoint.hpp"
 #include "astrax/commands.hpp"
 #include "astrax/config.hpp"
 #include "astrax/engine_contract.hpp"
@@ -29,6 +30,9 @@ struct V1EngineCreateResult;
 class V1Engine {
 public:
     [[nodiscard]] static V1EngineCreateResult create(EngineConfig config);
+    [[nodiscard]] static V1EngineCreateResult from_checkpoint(
+        EngineConfig config,
+        const EngineCheckpoint& checkpoint);
 
     template <EventSink Sink>
     void apply(const Command& cmd, Sink& sink) noexcept {
@@ -144,8 +148,10 @@ public:
     }
 
     [[nodiscard]] EngineSnapshot snapshot() const;
+    [[nodiscard]] EngineCheckpoint export_checkpoint() const;
     [[nodiscard]] bool check_invariants() const noexcept;
     [[nodiscard]] SequenceId last_seen_sequence() const noexcept { return last_seen_sequence_; }
+    [[nodiscard]] std::uint64_t next_order_id() const noexcept { return next_order_id_; }
     [[nodiscard]] std::size_t live_order_count(InstrumentId inst) const noexcept;
 
 private:
