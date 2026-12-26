@@ -110,3 +110,4 @@
 | **Baseline** | 21.6 ns/cmd | 22.7 ns/cmd | 20.0 ns | Reference | `FlatUint64Map` for `instrument_index_` and `live_orders` |
 | **Exp 1:** Linear scan `find_book` | 24.0 ns/cmd (+11%) | 26.0 ns/cmd (+14.5%) | 23.8 ns (+19%) | **Reverted** | Clear loss; suspected cause: branch mispredictions on random instrument IDs |
 | **Exp 2:** Single-probe `erase_at` on cancel | 21.6 ns/cmd (0%) | 23.1 ns/cmd (+1.7%) | 20.8 ns (+4%) | **Reverted** | No gain; second lookup likely hits L1-cached slot, so it was nearly free |
+| **Exp 3:** Stay on current price level in `match_incoming` | 20.8 ns/cmd (-3.7%) | 23.1 ns/cmd (+1.8%) | 20.0 ns (0%) | **Reverted** | Neutral/noise: tight book spread was 1.5 ns (20.5–22.0 ns) vs 0.8 ns delta; deep book and p50 showed no gain |
