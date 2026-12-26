@@ -47,7 +47,28 @@ cmake --preset dev-release && cmake --build --preset dev-release && ctest --pres
 
 # Stream NASDAQ TotalView-ITCH 5.0 directly from .gz with book & V1/V2 differential verification
 ./build/dev-release/astrax_itch_replay \
-  --input /path/to/01302020.NASDAQ_ITCH50.gz \
-  --symbols AAPL,MSFT,NVDA,TSLA,SPY \
+  --input data/01302020_100mb.NASDAQ_ITCH50.gz \
+  --symbols AAPL,MSFT,NVDA,TSLA,AMZN,SPY \
+  --allow-truncated-eof \
   --verify-book --diff-v1
 ```
+
+## Verified Results (Apple Silicon Bare-Metal Dev Measurements)
+
+> Measurements below were captured on bare-metal Apple Silicon (macOS, Apple Clang 21, `-O3`, unpinned Darwin scheduler; batched 100-cmd windows used to overcome `41.67 ns` `steady_clock` tick resolution). For controlled x86_64 Linux `isolcpus`/`perf stat` procedures, see [`docs/LINUX_BENCHMARK_SETUP.md`](docs/LINUX_BENCHMARK_SETUP.md).
+
+### V1 vs V2 Comparative Microbenchmark (500k mixed commands, 4 instruments)
+| Engine | Tight Book Throughput | Deep Book (±2500 ticks) | Batched Service Time (p50 / p99 / p99.9) | Hot-Path Allocs (50k cmds) |
+| --- | ---: | ---: | ---: | ---: |
+| `V1Engine` (`map+list`) | `17.75 M cmds/s` (`56.4 ns`) | `19.69 M cmds/s` (`50.8 ns`) | `41.7 / 53.3 / 222.5 ns` | `19,561` |
+| `V2EngineStdMap` (`bitmap+stdmap`) | `34.44 M cmds/s` (`29.0 ns`) | `38.53 M cmds/s` (`26.0 ns`) | `25.4 / 33.3 / 87.9 ns` | non-zero |
+| **`V2Engine` (`bitmap+flatmap`)** | **`46.80 M cmds/s` (`21.4 ns`)** | **`44.59 M cmds/s` (`22.4 ns`)** | **`20.0 / 24.6 / 33.8 ns`** | **`0`** |
+
+### Concurrency Pipeline & Binary Journal Recovery
+- **3-stage SPSC `MatchingPipeline<V2Engine>`:** `6.74 M cmds/s` / `19.28 M events/s` (`0` framing violations; verified with 4-slot tiny-ring outbound backpressure & 0 dropped events).
+- **Cold CRC-32 crash recovery (`V2Engine`):** `200,000` commands read, verified, and replayed in `0.018 s` (**`11.10 M cmds/s`**); atomic `.tmp`+`fsync`+`rename` checkpoints verified with incremental delta replay.
+
+### Real NASDAQ TotalView-ITCH 5.0 Replay (`01302020.NASDAQ_ITCH50.gz`, 100 MiB slice)
+- **Feed volume:** `8,746,092` real NASDAQ ITCH 5.0 messages (`8,916` Stock Directory symbols) streamed directly from `.gz` in **`0.476 s` (`18.36 M msgs/s`, pure V2)**.
+- **20-stock basket (`AAPL, MSFT, NVDA, TSLA, AMZN, SPY, QQQ, FB, GOOG, GOOGL, AMD, NFLX, INTC, BA, BABA, CSCO, PYPL, ROKU, SQ, TQQQ`):** `869,816` engine ops (`855,633` client + `14,183` external executions), `0` rejects, `23` stub quotes filtered, `24` real no-op `'U'` replaces remapped cleanly.
+- **Verification:** `Engine invariants: PASS`, `V1 vs V2 diff parity: PASS (0 divergences)`, `ItchReferenceBook parity: PASS (100% exact resting book match)` in both `unique` and `mpid` owner modes.

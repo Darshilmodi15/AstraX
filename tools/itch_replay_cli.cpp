@@ -123,7 +123,8 @@ private:
 #if defined(ASTRAX_HAS_ZLIB) && ASTRAX_HAS_ZLIB
 class GzipFileSource final : public ByteSource {
 public:
-    explicit GzipFileSource(const std::string& path) {
+    explicit GzipFileSource(const std::string& path, bool allow_truncated_eof = false)
+        : allow_truncated_eof_(allow_truncated_eof) {
         gz_ = gzopen(path.c_str(), "rb");
         if (gz_ != nullptr) {
             gzbuffer(gz_, 1U << 20U);  // 1 MB internal zlib buffer
@@ -143,16 +144,22 @@ public:
         }
         const int n = gzread(gz_, dst, static_cast<unsigned int>(max_bytes));
         if (n < 0) {
+            if (allow_truncated_eof_ && total_read_ > 0U) {
+                return 0U;
+            }
             had_error_ = true;
             return 0U;
         }
+        total_read_ += static_cast<std::size_t>(n);
         return static_cast<std::size_t>(n);
     }
     [[nodiscard]] bool ok() const override { return gz_ != nullptr && !had_error_; }
 
 private:
     gzFile gz_{nullptr};
+    bool allow_truncated_eof_{false};
     bool had_error_{false};
+    std::size_t total_read_{0};
 };
 #endif
 
@@ -189,6 +196,7 @@ void print_usage(std::ostream& out) {
         << "  --owner-mode unique|mpid  Owner policy (default: unique)\n"
         << "  --verify-book             Run independent ItchReferenceBook parity check\n"
         << "  --diff-v1                 Run V1Engine alongside V2Engine and verify 100% parity\n"
+        << "  --allow-truncated-eof     Cleanly stop at last complete frame (for partial .gz slices)\n"
         << "  --progress-every <u64>    Print progress every N messages (default: 5000000, 0=off)\n";
 }
 
@@ -201,6 +209,7 @@ int run_replay_stream(
     std::uint64_t max_messages,
     std::uint64_t progress_every,
     bool verify_book,
+    bool allow_truncated_eof,
     ReplayStats& out_stats,
     ItchReferenceBook::ParityResult& out_book_parity) {
     NullSink null_sink;
@@ -233,7 +242,7 @@ int run_replay_stream(
 
         const auto outcome = parse_framed_buffer(
             std::span<const std::uint8_t>(buffer.data(), buffer.size()),
-            at_eof,
+            at_eof && !allow_truncated_eof,
             [&](const ItchMessage& msg) -> bool {
                 adapter.on_message(msg);
                 ++processed;
@@ -348,6 +357,7 @@ int main(int argc, char** argv) {
     std::uint64_t progress_every = 5000000;
     bool verify_book = false;
     bool diff_v1 = false;
+    bool allow_truncated_eof = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -392,6 +402,8 @@ int main(int argc, char** argv) {
             verify_book = true;
         } else if (arg == "--diff-v1") {
             diff_v1 = true;
+        } else if (arg == "--allow-truncated-eof") {
+            allow_truncated_eof = true;
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             print_usage(std::cerr);
@@ -435,7 +447,7 @@ int main(int argc, char** argv) {
         source = std::make_unique<StdinSource>();
     } else if (ends_with(input_path, ".gz")) {
 #if defined(ASTRAX_HAS_ZLIB) && ASTRAX_HAS_ZLIB
-        source = std::make_unique<GzipFileSource>(input_path);
+        source = std::make_unique<GzipFileSource>(input_path, allow_truncated_eof);
 #else
         std::cerr << "Built without zlib; pipe via `gzcat " << input_path
                   << " | astrax_itch_replay --input - ...`\n";
@@ -459,7 +471,8 @@ int main(int argc, char** argv) {
         auto v2c = V2Engine::create(cfg);
         DualDiffEngine dual(std::move(*v1c.engine), std::move(*v2c.engine));
         rc = run_replay_stream(
-            *source, cfg, dual, opts, max_messages, progress_every, verify_book, stats, book_parity);
+            *source, cfg, dual, opts, max_messages, progress_every, verify_book,
+            allow_truncated_eof, stats, book_parity);
         if (rc != 0) {
             return rc;
         }
@@ -476,7 +489,8 @@ int main(int argc, char** argv) {
         auto v2c = V2Engine::create(cfg);
         V2Engine& v2 = *v2c.engine;
         rc = run_replay_stream(
-            *source, cfg, v2, opts, max_messages, progress_every, verify_book, stats, book_parity);
+            *source, cfg, v2, opts, max_messages, progress_every, verify_book,
+            allow_truncated_eof, stats, book_parity);
         if (rc != 0) {
             return rc;
         }
