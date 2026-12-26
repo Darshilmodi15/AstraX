@@ -1,0 +1,27 @@
+TEST fok_full_fill_and_reject
+DESC FOK rejects without book mutation or OrderId allocation when liquidity is short, and executes fully when sufficient
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=100
+
+CMD seq=1 NEW inst=1 owner=10 client_id=1001 side=SELL type=LIMIT tif=GTC price=100 qty=30
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=1001 owner=10 side=SELL type=LIMIT tif=GTC price=100 qty=30
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=1001 owner=10 side=SELL price=100 qty=30
+  EXPECT idx=2 COMPLETE
+
+CMD seq=2 NEW inst=1 owner=11 client_id=1002 side=SELL type=LIMIT tif=GTC price=101 qty=40
+  EXPECT idx=0 ACCEPTED inst=1 order_id=2 client_id=1002 owner=11 side=SELL type=LIMIT tif=GTC price=101 qty=40
+  EXPECT idx=1 RESTED inst=1 order_id=2 client_id=1002 owner=11 side=SELL price=101 qty=40
+  EXPECT idx=2 COMPLETE
+
+CMD seq=3 NEW inst=1 owner=20 client_id=2001 side=BUY type=LIMIT tif=FOK price=101 qty=80
+  EXPECT idx=0 REJECTED inst=1 owner=20 client_id=2001 order_id=0 reason=FokInsufficientLiquidity
+  EXPECT idx=1 COMPLETE
+
+CMD seq=4 NEW inst=1 owner=20 client_id=2002 side=BUY type=LIMIT tif=FOK price=101 qty=70
+  EXPECT idx=0 ACCEPTED inst=1 order_id=3 client_id=2002 owner=20 side=BUY type=LIMIT tif=FOK price=101 qty=70
+  EXPECT idx=1 TRADE inst=1 maker_id=1 taker_id=3 maker_owner=10 taker_owner=20 price=100 qty=30 taker_side=BUY
+  EXPECT idx=2 TRADE inst=1 maker_id=2 taker_id=3 maker_owner=11 taker_owner=20 price=101 qty=40 taker_side=BUY
+  EXPECT idx=3 COMPLETE
+
+SNAPSHOT inst=1
+END_SNAPSHOT

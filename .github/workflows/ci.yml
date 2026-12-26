@@ -1,0 +1,64 @@
+name: AstraX CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux GCC (Debug + Ninja)
+            os: ubuntu-latest
+            preset: dev-debug
+            cxx: g++
+            cc: gcc
+          - name: Linux Clang (ASan+UBSan + Ninja)
+            os: ubuntu-latest
+            preset: ci-asan-ubsan
+            cxx: clang++
+            cc: clang
+          - name: Linux GCC (Release + Ninja)
+            os: ubuntu-latest
+            preset: dev-release
+            cxx: g++
+            cc: gcc
+          - name: macOS AppleClang (Debug + Ninja)
+            os: macos-latest
+            preset: dev-debug
+            cxx: clang++
+            cc: clang
+          - name: macOS AppleClang (ASan+UBSan + Ninja)
+            os: macos-latest
+            preset: ci-asan-ubsan
+            cxx: clang++
+            cc: clang
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Ninja (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Configure
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure

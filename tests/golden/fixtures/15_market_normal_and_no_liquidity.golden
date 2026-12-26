@@ -1,0 +1,29 @@
+TEST market_normal_and_no_liquidity
+DESC Market IOC on empty book assigns OrderId, emits Accepted then Cancelled(Unfilled); normal market IOC sweeps multiple levels
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=100
+
+CMD seq=1 NEW inst=1 owner=20 client_id=2001 side=BUY type=MARKET tif=IOC price=0 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=2001 owner=20 side=BUY type=MARKET tif=IOC price=0 qty=10
+  EXPECT idx=1 CANCELLED inst=1 order_id=1 client_id=2001 owner=20 qty=10 reason=Unfilled
+  EXPECT idx=2 COMPLETE
+
+CMD seq=2 NEW inst=1 owner=10 client_id=1001 side=SELL type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=2 client_id=1001 owner=10 side=SELL type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=1 RESTED inst=1 order_id=2 client_id=1001 owner=10 side=SELL price=100 qty=10
+  EXPECT idx=2 COMPLETE
+
+CMD seq=3 NEW inst=1 owner=11 client_id=1002 side=SELL type=LIMIT tif=GTC price=102 qty=15
+  EXPECT idx=0 ACCEPTED inst=1 order_id=3 client_id=1002 owner=11 side=SELL type=LIMIT tif=GTC price=102 qty=15
+  EXPECT idx=1 RESTED inst=1 order_id=3 client_id=1002 owner=11 side=SELL price=102 qty=15
+  EXPECT idx=2 COMPLETE
+
+CMD seq=4 NEW inst=1 owner=20 client_id=2002 side=BUY type=MARKET tif=IOC price=0 qty=20
+  EXPECT idx=0 ACCEPTED inst=1 order_id=4 client_id=2002 owner=20 side=BUY type=MARKET tif=IOC price=0 qty=20
+  EXPECT idx=1 TRADE inst=1 maker_id=2 taker_id=4 maker_owner=10 taker_owner=20 price=100 qty=10 taker_side=BUY
+  EXPECT idx=2 TRADE inst=1 maker_id=3 taker_id=4 maker_owner=11 taker_owner=20 price=102 qty=10 taker_side=BUY
+  EXPECT idx=3 COMPLETE
+
+SNAPSHOT inst=1
+  ASK price=102 order_id=3 client_id=1002 owner=11 orig_qty=15 open_qty=5
+END_SNAPSHOT

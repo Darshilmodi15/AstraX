@@ -1,0 +1,34 @@
+TEST capacity_full_partial_fill_and_stp
+DESC On a full book (max_live_orders=2), orders that fully fill against a resting order, stop via STP, or are IOC need zero slots and are allowed
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=2
+
+CMD seq=1 NEW inst=1 owner=10 client_id=1001 side=SELL type=LIMIT tif=GTC price=100 qty=100
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=1001 owner=10 side=SELL type=LIMIT tif=GTC price=100 qty=100
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=1001 owner=10 side=SELL price=100 qty=100
+  EXPECT idx=2 COMPLETE
+
+CMD seq=2 NEW inst=1 owner=20 client_id=2001 side=SELL type=LIMIT tif=GTC price=101 qty=100
+  EXPECT idx=0 ACCEPTED inst=1 order_id=2 client_id=2001 owner=20 side=SELL type=LIMIT tif=GTC price=101 qty=100
+  EXPECT idx=1 RESTED inst=1 order_id=2 client_id=2001 owner=20 side=SELL price=101 qty=100
+  EXPECT idx=2 COMPLETE
+
+CMD seq=3 NEW inst=1 owner=20 client_id=2002 side=BUY type=LIMIT tif=GTC price=100 qty=40
+  EXPECT idx=0 ACCEPTED inst=1 order_id=3 client_id=2002 owner=20 side=BUY type=LIMIT tif=GTC price=100 qty=40
+  EXPECT idx=1 TRADE inst=1 maker_id=1 taker_id=3 maker_owner=10 taker_owner=20 price=100 qty=40 taker_side=BUY
+  EXPECT idx=2 COMPLETE
+
+CMD seq=4 NEW inst=1 owner=10 client_id=1002 side=BUY type=LIMIT tif=GTC price=101 qty=200
+  EXPECT idx=0 ACCEPTED inst=1 order_id=4 client_id=1002 owner=10 side=BUY type=LIMIT tif=GTC price=101 qty=200
+  EXPECT idx=1 CANCELLED inst=1 order_id=4 client_id=1002 owner=10 qty=200 reason=SelfTradePrevention
+  EXPECT idx=2 COMPLETE
+
+CMD seq=5 NEW inst=1 owner=30 client_id=3001 side=BUY type=LIMIT tif=IOC price=95 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=5 client_id=3001 owner=30 side=BUY type=LIMIT tif=IOC price=95 qty=10
+  EXPECT idx=1 CANCELLED inst=1 order_id=5 client_id=3001 owner=30 qty=10 reason=Unfilled
+  EXPECT idx=2 COMPLETE
+
+SNAPSHOT inst=1
+  ASK price=100 order_id=1 client_id=1001 owner=10 orig_qty=100 open_qty=60
+  ASK price=101 order_id=2 client_id=2001 owner=20 orig_qty=100 open_qty=100
+END_SNAPSHOT

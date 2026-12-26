@@ -1,0 +1,41 @@
+TEST market_fok_and_stp
+DESC MARKET FOK requires price=0, reuses FOK preflight up to static band edge, and stops at first self-owned order
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=100
+
+CMD seq=1 NEW inst=1 owner=20 client_id=2001 side=SELL type=LIMIT tif=GTC price=100 qty=30
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=2001 owner=20 side=SELL type=LIMIT tif=GTC price=100 qty=30
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=2001 owner=20 side=SELL price=100 qty=30
+  EXPECT idx=2 COMPLETE
+
+CMD seq=2 NEW inst=1 owner=30 client_id=3001 side=SELL type=LIMIT tif=GTC price=110 qty=40
+  EXPECT idx=0 ACCEPTED inst=1 order_id=2 client_id=3001 owner=30 side=SELL type=LIMIT tif=GTC price=110 qty=40
+  EXPECT idx=1 RESTED inst=1 order_id=2 client_id=3001 owner=30 side=SELL price=110 qty=40
+  EXPECT idx=2 COMPLETE
+
+CMD seq=3 NEW inst=1 owner=10 client_id=1001 side=SELL type=LIMIT tif=GTC price=110 qty=50
+  EXPECT idx=0 ACCEPTED inst=1 order_id=3 client_id=1001 owner=10 side=SELL type=LIMIT tif=GTC price=110 qty=50
+  EXPECT idx=1 RESTED inst=1 order_id=3 client_id=1001 owner=10 side=SELL price=110 qty=50
+  EXPECT idx=2 COMPLETE
+
+CMD seq=4 NEW inst=1 owner=10 client_id=1002 side=BUY type=MARKET tif=FOK price=100 qty=30
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1002 order_id=0 reason=InvalidMarketPrice
+  EXPECT idx=1 COMPLETE
+
+CMD seq=5 NEW inst=1 owner=10 client_id=1003 side=BUY type=MARKET tif=FOK price=0 qty=80
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1003 order_id=0 reason=FokInsufficientLiquidity
+  EXPECT idx=1 COMPLETE
+
+CMD seq=6 NEW inst=1 owner=10 client_id=1004 side=BUY type=MARKET tif=FOK price=0 qty=70
+  EXPECT idx=0 ACCEPTED inst=1 order_id=4 client_id=1004 owner=10 side=BUY type=MARKET tif=FOK price=0 qty=70
+  EXPECT idx=1 TRADE inst=1 maker_id=1 taker_id=4 maker_owner=20 taker_owner=10 price=100 qty=30 taker_side=BUY
+  EXPECT idx=2 TRADE inst=1 maker_id=2 taker_id=4 maker_owner=30 taker_owner=10 price=110 qty=40 taker_side=BUY
+  EXPECT idx=3 COMPLETE
+
+CMD seq=7 NEW inst=1 owner=10 client_id=1005 side=BUY type=MARKET tif=FOK price=0 qty=10
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1005 order_id=0 reason=FokInsufficientLiquidity
+  EXPECT idx=1 COMPLETE
+
+SNAPSHOT inst=1
+  ASK price=110 order_id=3 client_id=1001 owner=10 orig_qty=50 open_qty=50
+END_SNAPSHOT

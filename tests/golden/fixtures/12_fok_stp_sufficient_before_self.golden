@@ -1,0 +1,33 @@
+TEST fok_stp_sufficient_before_self
+DESC FOK rejects if self-owned order blocks required quantity, but succeeds when sufficient quantity exists before the self-owned order
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=100
+
+CMD seq=1 NEW inst=1 owner=20 client_id=2001 side=SELL type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=2001 owner=20 side=SELL type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=2001 owner=20 side=SELL price=100 qty=10
+  EXPECT idx=2 COMPLETE
+
+CMD seq=2 NEW inst=1 owner=10 client_id=1001 side=SELL type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=2 client_id=1001 owner=10 side=SELL type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=1 RESTED inst=1 order_id=2 client_id=1001 owner=10 side=SELL price=100 qty=10
+  EXPECT idx=2 COMPLETE
+
+CMD seq=3 NEW inst=1 owner=30 client_id=3001 side=SELL type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=3 client_id=3001 owner=30 side=SELL type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=1 RESTED inst=1 order_id=3 client_id=3001 owner=30 side=SELL price=100 qty=10
+  EXPECT idx=2 COMPLETE
+
+CMD seq=4 NEW inst=1 owner=10 client_id=1002 side=BUY type=LIMIT tif=FOK price=100 qty=15
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1002 order_id=0 reason=FokInsufficientLiquidity
+  EXPECT idx=1 COMPLETE
+
+CMD seq=5 NEW inst=1 owner=10 client_id=1003 side=BUY type=LIMIT tif=FOK price=100 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=4 client_id=1003 owner=10 side=BUY type=LIMIT tif=FOK price=100 qty=10
+  EXPECT idx=1 TRADE inst=1 maker_id=1 taker_id=4 maker_owner=20 taker_owner=10 price=100 qty=10 taker_side=BUY
+  EXPECT idx=2 COMPLETE
+
+SNAPSHOT inst=1
+  ASK price=100 order_id=2 client_id=1001 owner=10 orig_qty=10 open_qty=10
+  ASK price=100 order_id=3 client_id=3001 owner=30 orig_qty=10 open_qty=10
+END_SNAPSHOT

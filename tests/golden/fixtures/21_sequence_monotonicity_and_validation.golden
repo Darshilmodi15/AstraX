@@ -1,0 +1,46 @@
+TEST sequence_monotonicity_and_validation
+DESC Enforces strictly increasing SequenceId (including across rejected commands), unknown instrument, zero owner rejection, and opaque client_id=0 echo
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=10
+
+CMD seq=0 NEW inst=1 owner=10 client_id=1001 side=BUY type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1001 order_id=0 reason=InvalidSequence
+  EXPECT idx=1 COMPLETE
+
+CMD seq=5 NEW inst=1 owner=10 client_id=1001 side=BUY type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=1001 owner=10 side=BUY type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=1001 owner=10 side=BUY price=100 qty=10
+  EXPECT idx=2 COMPLETE
+
+CMD seq=5 NEW inst=1 owner=10 client_id=1002 side=BUY type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1002 order_id=0 reason=InvalidSequence
+  EXPECT idx=1 COMPLETE
+
+CMD seq=3 CANCEL inst=1 owner=10 order_id=1
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=0 order_id=1 reason=InvalidSequence
+  EXPECT idx=1 COMPLETE
+
+CMD seq=6 NEW inst=99 owner=10 client_id=1003 side=BUY type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 REJECTED inst=99 owner=10 client_id=1003 order_id=0 reason=UnknownInstrument
+  EXPECT idx=1 COMPLETE
+
+CMD seq=6 NEW inst=1 owner=10 client_id=1004 side=BUY type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1004 order_id=0 reason=InvalidSequence
+  EXPECT idx=1 COMPLETE
+
+CMD seq=7 NEW inst=1 owner=0 client_id=1005 side=BUY type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 REJECTED inst=1 owner=0 client_id=1005 order_id=0 reason=InvalidOwner
+  EXPECT idx=1 COMPLETE
+
+CMD seq=8 NEW inst=1 owner=10 client_id=0 side=SELL type=LIMIT tif=GTC price=105 qty=20
+  EXPECT idx=0 ACCEPTED inst=1 order_id=2 client_id=0 owner=10 side=SELL type=LIMIT tif=GTC price=105 qty=20
+  EXPECT idx=1 RESTED inst=1 order_id=2 client_id=0 owner=10 side=SELL price=105 qty=20
+  EXPECT idx=2 COMPLETE
+
+CMD seq=9 CANCEL inst=1 owner=10 order_id=1
+  EXPECT idx=0 CANCELLED inst=1 order_id=1 client_id=1001 owner=10 qty=10 reason=UserRequested
+  EXPECT idx=1 COMPLETE
+
+SNAPSHOT inst=1
+  ASK price=105 order_id=2 client_id=0 owner=10 orig_qty=20 open_qty=20
+END_SNAPSHOT

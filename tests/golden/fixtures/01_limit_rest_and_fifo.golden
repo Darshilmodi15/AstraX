@@ -1,0 +1,36 @@
+TEST limit_rest_and_fifo
+DESC Verifies descending bid priority, FIFO ordering within a price level, and maker-price execution
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=100
+
+CMD seq=1 NEW inst=1 owner=10 client_id=1001 side=BUY type=LIMIT tif=GTC price=100 qty=30
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=1001 owner=10 side=BUY type=LIMIT tif=GTC price=100 qty=30
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=1001 owner=10 side=BUY price=100 qty=30
+  EXPECT idx=2 COMPLETE
+
+CMD seq=2 NEW inst=1 owner=11 client_id=1002 side=BUY type=LIMIT tif=GTC price=100 qty=40
+  EXPECT idx=0 ACCEPTED inst=1 order_id=2 client_id=1002 owner=11 side=BUY type=LIMIT tif=GTC price=100 qty=40
+  EXPECT idx=1 RESTED inst=1 order_id=2 client_id=1002 owner=11 side=BUY price=100 qty=40
+  EXPECT idx=2 COMPLETE
+
+CMD seq=3 NEW inst=1 owner=12 client_id=1003 side=BUY type=LIMIT tif=GTC price=101 qty=25
+  EXPECT idx=0 ACCEPTED inst=1 order_id=3 client_id=1003 owner=12 side=BUY type=LIMIT tif=GTC price=101 qty=25
+  EXPECT idx=1 RESTED inst=1 order_id=3 client_id=1003 owner=12 side=BUY price=101 qty=25
+  EXPECT idx=2 COMPLETE
+
+CMD seq=4 NEW inst=1 owner=13 client_id=1004 side=SELL type=LIMIT tif=GTC price=102 qty=20
+  EXPECT idx=0 ACCEPTED inst=1 order_id=4 client_id=1004 owner=13 side=SELL type=LIMIT tif=GTC price=102 qty=20
+  EXPECT idx=1 RESTED inst=1 order_id=4 client_id=1004 owner=13 side=SELL price=102 qty=20
+  EXPECT idx=2 COMPLETE
+
+CMD seq=5 NEW inst=1 owner=20 client_id=2001 side=SELL type=LIMIT tif=GTC price=100 qty=60
+  EXPECT idx=0 ACCEPTED inst=1 order_id=5 client_id=2001 owner=20 side=SELL type=LIMIT tif=GTC price=100 qty=60
+  EXPECT idx=1 TRADE inst=1 maker_id=3 taker_id=5 maker_owner=12 taker_owner=20 price=101 qty=25 taker_side=SELL
+  EXPECT idx=2 TRADE inst=1 maker_id=1 taker_id=5 maker_owner=10 taker_owner=20 price=100 qty=30 taker_side=SELL
+  EXPECT idx=3 TRADE inst=1 maker_id=2 taker_id=5 maker_owner=11 taker_owner=20 price=100 qty=5 taker_side=SELL
+  EXPECT idx=4 COMPLETE
+
+SNAPSHOT inst=1
+  BID price=100 order_id=2 client_id=1002 owner=11 orig_qty=40 open_qty=35
+  ASK price=102 order_id=4 client_id=1004 owner=13 orig_qty=20 open_qty=20
+END_SNAPSHOT

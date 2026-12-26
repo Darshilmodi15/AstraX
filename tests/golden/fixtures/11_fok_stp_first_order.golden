@@ -1,0 +1,29 @@
+TEST fok_stp_first_order
+DESC FOK preflight stops immediately at the first self-owned resting order and rejects without inspecting liquidity behind it
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=100
+
+CMD seq=1 NEW inst=1 owner=10 client_id=1001 side=SELL type=LIMIT tif=GTC price=100 qty=50
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=1001 owner=10 side=SELL type=LIMIT tif=GTC price=100 qty=50
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=1001 owner=10 side=SELL price=100 qty=50
+  EXPECT idx=2 COMPLETE
+
+CMD seq=2 NEW inst=1 owner=20 client_id=2001 side=SELL type=LIMIT tif=GTC price=100 qty=50
+  EXPECT idx=0 ACCEPTED inst=1 order_id=2 client_id=2001 owner=20 side=SELL type=LIMIT tif=GTC price=100 qty=50
+  EXPECT idx=1 RESTED inst=1 order_id=2 client_id=2001 owner=20 side=SELL price=100 qty=50
+  EXPECT idx=2 COMPLETE
+
+CMD seq=3 NEW inst=1 owner=10 client_id=1002 side=SELL type=LIMIT tif=GTC price=101 qty=50
+  EXPECT idx=0 ACCEPTED inst=1 order_id=3 client_id=1002 owner=10 side=SELL type=LIMIT tif=GTC price=101 qty=50
+  EXPECT idx=1 RESTED inst=1 order_id=3 client_id=1002 owner=10 side=SELL price=101 qty=50
+  EXPECT idx=2 COMPLETE
+
+CMD seq=4 NEW inst=1 owner=10 client_id=1003 side=BUY type=LIMIT tif=FOK price=101 qty=50
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1003 order_id=0 reason=FokInsufficientLiquidity
+  EXPECT idx=1 COMPLETE
+
+SNAPSHOT inst=1
+  ASK price=100 order_id=1 client_id=1001 owner=10 orig_qty=50 open_qty=50
+  ASK price=100 order_id=2 client_id=2001 owner=20 orig_qty=50 open_qty=50
+  ASK price=101 order_id=3 client_id=1002 owner=10 orig_qty=50 open_qty=50
+END_SNAPSHOT

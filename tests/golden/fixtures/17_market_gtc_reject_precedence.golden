@@ -1,0 +1,33 @@
+TEST market_gtc_reject_precedence
+DESC Locks deterministic validation precedence: type/TIF compatibility precedes market price rules, and price rules precede quantity rules
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=100
+
+CMD seq=1 NEW inst=1 owner=10 client_id=1001 side=BUY type=MARKET tif=GTC price=0 qty=10
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1001 order_id=0 reason=InvalidTimeInForce
+  EXPECT idx=1 COMPLETE
+
+CMD seq=2 NEW inst=1 owner=10 client_id=1002 side=BUY type=MARKET tif=GTC price=100 qty=10
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1002 order_id=0 reason=InvalidTimeInForce
+  EXPECT idx=1 COMPLETE
+
+CMD seq=3 NEW inst=1 owner=10 client_id=1003 side=BUY type=MARKET tif=IOC price=100 qty=10
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1003 order_id=0 reason=InvalidMarketPrice
+  EXPECT idx=1 COMPLETE
+
+CMD seq=4 NEW inst=1 owner=10 client_id=1004 side=BUY type=LIMIT tif=GTC price=500 qty=0
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1004 order_id=0 reason=PriceOutOfRange
+  EXPECT idx=1 COMPLETE
+
+CMD seq=5 NEW inst=1 owner=10 client_id=1005 side=BUY type=LIMIT tif=GTC price=100 qty=0
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1005 order_id=0 reason=QuantityOutOfRange
+  EXPECT idx=1 COMPLETE
+
+CMD seq=6 NEW inst=1 owner=10 client_id=1006 side=BUY type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=1006 owner=10 side=BUY type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=1006 owner=10 side=BUY price=100 qty=10
+  EXPECT idx=2 COMPLETE
+
+SNAPSHOT inst=1
+  BID price=100 order_id=1 client_id=1006 owner=10 orig_qty=10 open_qty=10
+END_SNAPSHOT

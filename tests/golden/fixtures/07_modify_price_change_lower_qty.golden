@@ -1,0 +1,24 @@
+TEST modify_price_change_lower_qty
+DESC Changing price while reducing quantity still produces a replacement with a fresh order_id and back-of-queue priority
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=100
+
+CMD seq=1 NEW inst=1 owner=10 client_id=1001 side=BUY type=LIMIT tif=GTC price=100 qty=100
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=1001 owner=10 side=BUY type=LIMIT tif=GTC price=100 qty=100
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=1001 owner=10 side=BUY price=100 qty=100
+  EXPECT idx=2 COMPLETE
+
+CMD seq=2 NEW inst=1 owner=11 client_id=1002 side=BUY type=LIMIT tif=GTC price=99 qty=50
+  EXPECT idx=0 ACCEPTED inst=1 order_id=2 client_id=1002 owner=11 side=BUY type=LIMIT tif=GTC price=99 qty=50
+  EXPECT idx=1 RESTED inst=1 order_id=2 client_id=1002 owner=11 side=BUY price=99 qty=50
+  EXPECT idx=2 COMPLETE
+
+CMD seq=3 MODIFY inst=1 owner=10 order_id=1 new_price=99 new_open_qty=30
+  EXPECT idx=0 REPLACED inst=1 old_order_id=1 new_order_id=3 client_id=1001 owner=10 side=BUY old_price=100 new_price=99 old_open_qty=100 new_open_qty=30
+  EXPECT idx=1 RESTED inst=1 order_id=3 client_id=1001 owner=10 side=BUY price=99 qty=30
+  EXPECT idx=2 COMPLETE
+
+SNAPSHOT inst=1
+  BID price=99 order_id=2 client_id=1002 owner=11 orig_qty=50 open_qty=50
+  BID price=99 order_id=3 client_id=1001 owner=10 orig_qty=30 open_qty=30
+END_SNAPSHOT

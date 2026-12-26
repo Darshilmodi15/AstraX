@@ -1,0 +1,41 @@
+TEST multi_instrument_isolation
+DESC Verifies strict order-book, capacity, cancel, and modify isolation across multiple configured instruments with globally monotonic OrderIds
+
+INSTRUMENT id=1 symbol=AAA min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=1
+INSTRUMENT id=2 symbol=BBB min_price=200 max_price=250 min_qty=1 max_qty=500 max_live_orders=2
+
+CMD seq=1 NEW inst=1 owner=10 client_id=1001 side=BUY type=LIMIT tif=GTC price=100 qty=25
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=1001 owner=10 side=BUY type=LIMIT tif=GTC price=100 qty=25
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=1001 owner=10 side=BUY price=100 qty=25
+  EXPECT idx=2 COMPLETE
+
+CMD seq=2 NEW inst=2 owner=20 client_id=2001 side=SELL type=LIMIT tif=GTC price=220 qty=50
+  EXPECT idx=0 ACCEPTED inst=2 order_id=2 client_id=2001 owner=20 side=SELL type=LIMIT tif=GTC price=220 qty=50
+  EXPECT idx=1 RESTED inst=2 order_id=2 client_id=2001 owner=20 side=SELL price=220 qty=50
+  EXPECT idx=2 COMPLETE
+
+CMD seq=3 NEW inst=1 owner=11 client_id=1002 side=BUY type=LIMIT tif=GTC price=99 qty=10
+  EXPECT idx=0 REJECTED inst=1 owner=11 client_id=1002 order_id=0 reason=InstrumentCapacityFull
+  EXPECT idx=1 COMPLETE
+
+CMD seq=4 NEW inst=2 owner=21 client_id=2002 side=BUY type=LIMIT tif=GTC price=210 qty=30
+  EXPECT idx=0 ACCEPTED inst=2 order_id=3 client_id=2002 owner=21 side=BUY type=LIMIT tif=GTC price=210 qty=30
+  EXPECT idx=1 RESTED inst=2 order_id=3 client_id=2002 owner=21 side=BUY price=210 qty=30
+  EXPECT idx=2 COMPLETE
+
+CMD seq=5 CANCEL inst=1 owner=20 order_id=2
+  EXPECT idx=0 REJECTED inst=1 owner=20 client_id=0 order_id=2 reason=OrderNotFound
+  EXPECT idx=1 COMPLETE
+
+CMD seq=6 MODIFY inst=2 owner=10 order_id=1 new_price=215 new_open_qty=10
+  EXPECT idx=0 REJECTED inst=2 owner=10 client_id=0 order_id=1 reason=OrderNotFound
+  EXPECT idx=1 COMPLETE
+
+SNAPSHOT inst=1
+  BID price=100 order_id=1 client_id=1001 owner=10 orig_qty=25 open_qty=25
+END_SNAPSHOT
+
+SNAPSHOT inst=2
+  BID price=210 order_id=3 client_id=2002 owner=21 orig_qty=30 open_qty=30
+  ASK price=220 order_id=2 client_id=2001 owner=20 orig_qty=50 open_qty=50
+END_SNAPSHOT

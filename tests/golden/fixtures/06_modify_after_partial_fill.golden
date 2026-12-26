@@ -1,0 +1,37 @@
+TEST modify_after_partial_fill
+DESC After partial fill from 100 to 60, reduce to 30 keeps ID and priority, then increase to 70 replaces with fresh ID and loses priority
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=100
+
+CMD seq=1 NEW inst=1 owner=10 client_id=1001 side=BUY type=LIMIT tif=GTC price=100 qty=100
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=1001 owner=10 side=BUY type=LIMIT tif=GTC price=100 qty=100
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=1001 owner=10 side=BUY price=100 qty=100
+  EXPECT idx=2 COMPLETE
+
+CMD seq=2 NEW inst=1 owner=11 client_id=1002 side=BUY type=LIMIT tif=GTC price=100 qty=50
+  EXPECT idx=0 ACCEPTED inst=1 order_id=2 client_id=1002 owner=11 side=BUY type=LIMIT tif=GTC price=100 qty=50
+  EXPECT idx=1 RESTED inst=1 order_id=2 client_id=1002 owner=11 side=BUY price=100 qty=50
+  EXPECT idx=2 COMPLETE
+
+CMD seq=3 NEW inst=1 owner=20 client_id=2001 side=SELL type=LIMIT tif=IOC price=100 qty=40
+  EXPECT idx=0 ACCEPTED inst=1 order_id=3 client_id=2001 owner=20 side=SELL type=LIMIT tif=IOC price=100 qty=40
+  EXPECT idx=1 TRADE inst=1 maker_id=1 taker_id=3 maker_owner=10 taker_owner=20 price=100 qty=40 taker_side=SELL
+  EXPECT idx=2 COMPLETE
+
+CMD seq=4 MODIFY inst=1 owner=10 order_id=1 new_price=100 new_open_qty=60
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=0 order_id=1 reason=ModifyNoChange
+  EXPECT idx=1 COMPLETE
+
+CMD seq=5 MODIFY inst=1 owner=10 order_id=1 new_price=100 new_open_qty=30
+  EXPECT idx=0 REDUCED inst=1 order_id=1 client_id=1001 owner=10 price=100 old_open_qty=60 new_open_qty=30
+  EXPECT idx=1 COMPLETE
+
+CMD seq=6 MODIFY inst=1 owner=10 order_id=1 new_price=100 new_open_qty=70
+  EXPECT idx=0 REPLACED inst=1 old_order_id=1 new_order_id=4 client_id=1001 owner=10 side=BUY old_price=100 new_price=100 old_open_qty=30 new_open_qty=70
+  EXPECT idx=1 RESTED inst=1 order_id=4 client_id=1001 owner=10 side=BUY price=100 qty=70
+  EXPECT idx=2 COMPLETE
+
+SNAPSHOT inst=1
+  BID price=100 order_id=2 client_id=1002 owner=11 orig_qty=50 open_qty=50
+  BID price=100 order_id=4 client_id=1001 owner=10 orig_qty=70 open_qty=70
+END_SNAPSHOT

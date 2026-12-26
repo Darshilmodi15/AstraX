@@ -1,0 +1,45 @@
+TEST market_price_band_boundary
+DESC Market buy executes up to max_price and market sell down to min_price, cancelling unfilled remainder; out-of-band limit rejects
+
+INSTRUMENT id=1 symbol=ABC min_price=90 max_price=110 min_qty=1 max_qty=1000 max_live_orders=100
+
+CMD seq=1 NEW inst=1 owner=10 client_id=1001 side=SELL type=LIMIT tif=GTC price=111 qty=10
+  EXPECT idx=0 REJECTED inst=1 owner=10 client_id=1001 order_id=0 reason=PriceOutOfRange
+  EXPECT idx=1 COMPLETE
+
+CMD seq=2 NEW inst=1 owner=10 client_id=1002 side=SELL type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=1 client_id=1002 owner=10 side=SELL type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=1 RESTED inst=1 order_id=1 client_id=1002 owner=10 side=SELL price=100 qty=10
+  EXPECT idx=2 COMPLETE
+
+CMD seq=3 NEW inst=1 owner=11 client_id=1003 side=SELL type=LIMIT tif=GTC price=110 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=2 client_id=1003 owner=11 side=SELL type=LIMIT tif=GTC price=110 qty=10
+  EXPECT idx=1 RESTED inst=1 order_id=2 client_id=1003 owner=11 side=SELL price=110 qty=10
+  EXPECT idx=2 COMPLETE
+
+CMD seq=4 NEW inst=1 owner=20 client_id=2001 side=BUY type=MARKET tif=IOC price=0 qty=25
+  EXPECT idx=0 ACCEPTED inst=1 order_id=3 client_id=2001 owner=20 side=BUY type=MARKET tif=IOC price=0 qty=25
+  EXPECT idx=1 TRADE inst=1 maker_id=1 taker_id=3 maker_owner=10 taker_owner=20 price=100 qty=10 taker_side=BUY
+  EXPECT idx=2 TRADE inst=1 maker_id=2 taker_id=3 maker_owner=11 taker_owner=20 price=110 qty=10 taker_side=BUY
+  EXPECT idx=3 CANCELLED inst=1 order_id=3 client_id=2001 owner=20 qty=5 reason=Unfilled
+  EXPECT idx=4 COMPLETE
+
+CMD seq=5 NEW inst=1 owner=10 client_id=1004 side=BUY type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=4 client_id=1004 owner=10 side=BUY type=LIMIT tif=GTC price=100 qty=10
+  EXPECT idx=1 RESTED inst=1 order_id=4 client_id=1004 owner=10 side=BUY price=100 qty=10
+  EXPECT idx=2 COMPLETE
+
+CMD seq=6 NEW inst=1 owner=11 client_id=1005 side=BUY type=LIMIT tif=GTC price=90 qty=10
+  EXPECT idx=0 ACCEPTED inst=1 order_id=5 client_id=1005 owner=11 side=BUY type=LIMIT tif=GTC price=90 qty=10
+  EXPECT idx=1 RESTED inst=1 order_id=5 client_id=1005 owner=11 side=BUY price=90 qty=10
+  EXPECT idx=2 COMPLETE
+
+CMD seq=7 NEW inst=1 owner=20 client_id=2002 side=SELL type=MARKET tif=IOC price=0 qty=25
+  EXPECT idx=0 ACCEPTED inst=1 order_id=6 client_id=2002 owner=20 side=SELL type=MARKET tif=IOC price=0 qty=25
+  EXPECT idx=1 TRADE inst=1 maker_id=4 taker_id=6 maker_owner=10 taker_owner=20 price=100 qty=10 taker_side=SELL
+  EXPECT idx=2 TRADE inst=1 maker_id=5 taker_id=6 maker_owner=11 taker_owner=20 price=90 qty=10 taker_side=SELL
+  EXPECT idx=3 CANCELLED inst=1 order_id=6 client_id=2002 owner=20 qty=5 reason=Unfilled
+  EXPECT idx=4 COMPLETE
+
+SNAPSHOT inst=1
+END_SNAPSHOT
